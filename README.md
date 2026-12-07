@@ -1,54 +1,56 @@
-# ProxPilot · 代理优选助手
+# ProxPilot · Best-Node Assistant
 
-> 节点检测 · 优选切换 · 守护运行
-> 支持 Clash / mihomo 系客户端（CuteCloud、VVCloud、FlClash、Clash Verge、Clash for Windows 等）
+[中文](README.zh-CN.md)
 
-ProxPilot 是一个 Windows 命令行工具，用于解决 Clash 系代理客户端的常见痛点：
+> Node probing · best-node switching · watch mode operation
+> Supports Clash / mihomo-family clients (CuteCloud, VVCloud, FlClash, Clash Verge, Clash for Windows, etc.)
 
-- **节点列表是绿的，ChatGPT 却打不开** —— 测速只证明隧道通，不代表节点 IP 没被 OpenAI/Cloudflare 风控；
-- **节点中途挂掉**，策略组是固定选择，不会自动切换；
-- **多个代理客户端同时存在**，系统代理经常被别的软件退出时关掉。
+ProxPilot is a Windows command-line tool that solves common pain points of Clash-family proxy clients:
 
-ProxPilot 直接与本机运行的内核 API 通信：并发探测节点 → 逐个真实访问验证 → 按本轮验证等级和透明参考分优选，全程彩色输出、无需打开浏览器。
+- **The node list is all green, but ChatGPT won't open** — a speed test only proves the tunnel is up, not that the node IP hasn't been hit by OpenAI/Cloudflare risk control;
+- **A node dies mid-session**, but the policy group has a fixed selection and won't switch automatically;
+- **Multiple proxy clients coexist**, and the system proxy often gets turned off when other software exits.
 
-运行过程有**实时进度指示**（旋转符 + 当前步骤 + 已耗时 + 完成计数，如 `⠹ 并发探测节点... 已测 17/53 (8s)`）；输出被重定向到文件/管道时自动降级为静态日志，设 `PROXPILOT_SPINNER=1` 可强制开启。git 长连接检测（`--git-check`）同样有进度：`⠹ 长连接检测：并发 5 次采样，已完成 3/5（每次 2048 KiB） (6s)`。
+ProxPilot communicates directly with the locally running core API: concurrent node probing → real access verification one by one → best-node selection based on this round's verification tier and transparent reference score, with color output throughout and no need to open a browser.
+
+During execution there is a **real-time progress indicator** (spinner + current step + elapsed time + completion count, e.g. `⠹ Probing nodes concurrently... 17/53 tested (8s)`); when output is redirected to a file/pipe it automatically degrades to static logs; set `PROXPILOT_SPINNER=1` to force it on. The git long-lived connection check (`--git-check`) also has progress: `⠹ Long-lived connection check: 5 concurrent samples, 3/5 done (2048 KiB each) (6s)`.
 
 ---
 
-## 编译
+## Building
 
-Windows x64 开发、release 与 CI 统一使用 **Rust 1.99.0**（`rust-toolchain.toml` 固定，rustup 首次自动安装）。需要 **MSVC 14.51.36231 或兼容的更新工具集（Visual Studio 2026，含 Windows SDK）**，不需要安装 CMake、NASM、LLVM 或 libclang。项目内置匹配 `btls-sys 0.5.6` 的 BoringSSL 静态库与预生成 Rust 绑定，普通 `cargo build` 和 `cargo test` 会自动使用它们。更旧的 MSVC 不受此预编译包支持。依赖包随源码直接入库，不使用 Git LFS，也不需额外下载脚本。
+Windows x64 development, releases, and CI all use **Rust 1.99.0** (pinned in `rust-toolchain.toml`, auto-installed by rustup on first use). You need **MSVC 14.51.36231 or a compatible newer toolchain (Visual Studio 2026, including the Windows SDK)**; CMake, NASM, LLVM, and libclang are not required. The project bundles a BoringSSL static library and pre-generated Rust bindings matching `btls-sys 0.5.6`, which plain `cargo build` and `cargo test` use automatically. Older MSVC versions are not supported by this prebuilt package. Dependencies are committed directly with the source, with no Git LFS and no extra download scripts.
 
-本地适配及依赖包来源见 [vendor/btls-sys/README.md](vendor/btls-sys/README.md)。浏览器指纹实测能力保留；BoringSSL、SQLite 和 CRT 静态链接进 exe，使用者无需安装。
+See [vendor/btls-sys/README.md](vendor/btls-sys/README.md) for local adaptations and dependency sources. Browser-fingerprint live-verification capability is retained; BoringSSL, SQLite, and the CRT are statically linked into the exe, so users need not install anything.
 
 ```
 build.bat
 ```
 
-脚本先检查 MSVC/SDK 和原生依赖 SHA256，再执行 `cargo build --release --locked`，只接受本次 Cargo JSON 消息报告的 exe，复制到 **`bin\proxpilot.exe`** 后再次校验哈希。支持 `CARGO_TARGET_DIR`、Cargo target 配置和 `build.bat -Target x86_64-pc-windows-msvc`；构建、定位或复制失败均返回非零，不回退到旧 exe。产物静态链接 CRT，用户运行不需要安装 Rust 或 VC++ 运行库。
+The script first checks MSVC/SDK and native dependency SHA256, then runs `cargo build --release --locked`; it only accepts the exe reported by this run's Cargo JSON messages, copies it to **`bin\proxpilot.exe`**, and verifies the hash again. It supports `CARGO_TARGET_DIR`, Cargo target configuration, and `build.bat -Target x86_64-pc-windows-msvc`; build, location, or copy failures all return non-zero and never fall back to an old exe. The artifact statically links the CRT, so users do not need to install Rust or the VC++ runtime.
 
-手动编译：`cargo build --release --locked`（项目级 `.cargo/config.toml` 已配置 crt-static）。
+Manual build: `cargo build --release --locked` (the project-level `.cargo/config.toml` already configures crt-static).
 
-`release.bat` 默认只运行测试、构建并在 `dist` 打包 ZIP、SHA256、版本/提交元数据及依赖许可证信息，不提交或推送代码。`release.bat -PublishDraft` 才会检查干净工作区、版本/CHANGELOG、tag、GitHub 登录及远端，创建并推送版本 tag，然后上传到**草稿** Release。任何失败都会停止；同名 tag 不覆盖。正式发布由维护者检查草稿后完成。
+`release.bat` by default only runs tests, builds, and packages a ZIP in `dist` with SHA256, version/commit metadata, and dependency license information; it does not commit or push code. Only `release.bat -PublishDraft` checks for a clean working tree, version/CHANGELOG, tag, GitHub login and remote, creates and pushes the version tag, then uploads to a **draft** Release. Any failure stops the process; an existing tag with the same name is not overwritten. The maintainer completes the official release after reviewing the draft.
 
-`.github/workflows/ci.yml` 在干净 Windows VS2026 runner 上用固定的 Rust 1.99.0 验证，禁止调用原生库生产工具，并运行本地假内核、取消/恢复验收和脚本故障注入。Python 只用于开发/CI 测试，exe 运行不依赖它。
+`.github/workflows/ci.yml` validates on a clean Windows VS2026 runner with the pinned Rust 1.99.0, forbids invoking native library production tools, and runs a local fake core, cancellation/recovery acceptance checks, and script fault injection. Python is only used for development/CI testing; the exe does not depend on it.
 
-## 快速开始
+## Quick Start
 
 ```
-proxpilot check     :: 体检：内核通不通、系统代理是否被关、ChatGPT 能否访问
-proxpilot fix       :: 一键优选：并发探测 → 真实验证 → 综合优选并确认
-proxpilot watch     :: 守护模式：保持可用节点，坏了自动修
-proxpilot history   :: 查看本工具近期测量，无需内核在线
+proxpilot check     :: Health check: whether the core is reachable, whether the system proxy is off, and whether ChatGPT is accessible
+proxpilot fix       :: One-click best-node selection: concurrent probing → real verification → overall selection and confirmation
+proxpilot watch     :: Watch mode: keep a working node, automatically repair when it breaks
+proxpilot history   :: View this tool's recent measurements, no core online required
 ```
 
-**典型场景**：ChatGPT 突然打不开 → 运行 `proxpilot fix`（双击 exe 显示帮助），约 1 分钟后自动切到可用节点。
+**Typical scenario**: ChatGPT suddenly won't open → run `proxpilot fix` (double-clicking the exe shows help), and after about 1 minute it automatically switches to a working node.
 
 ---
 
-## 客户端选择与配置
+## Client Selection and Configuration
 
-内置适配 `cutecloud`、`clash-verge`、`vvcloud`，`auto` 是自动选择模式。Clash Verge 优先读取运行配置中的命名管道，支持带 secret 的控制接口。VVCloud 没有明文运行配置时，校验进程身份后探测常见控制端口；自定义端口可用 `--api` 指定。托管订阅可能加密，节点详情仅使用可读的明文配置和内核信息，缺失字段保持未知。其他兼容内核可通过 `--api` 指定 HTTP 接口。
+Built-in adaptations: `cutecloud`, `clash-verge`, `vvcloud`; `auto` is the automatic selection mode. Clash Verge first reads the named pipe in its running configuration and supports control interfaces with a secret. When VVCloud has no plaintext running configuration, it verifies the process identity and then probes common control ports; a custom port can be specified with `--api`. Hosted subscriptions may be encrypted, so node details only use readable plaintext configuration and core information, and missing fields remain unknown. Other compatible cores can have an HTTP interface specified via `--api`.
 
 ```powershell
 proxpilot clients --supported
@@ -63,52 +65,52 @@ proxpilot config set default-client auto
 proxpilot config unset default-client
 ```
 
-选择顺序：`--api` → `--client` → `--detect` → 保存的默认客户端 → `auto`（默认值为空时自动探测）。`--detect` 等同于自动选择；系统代理开启时必须唯一匹配可用内核，没有匹配或存在多个匹配时直接报错，不回退到其他客户端。仅在系统代理关闭时，才选择唯一可用内核；多个可用内核必须明确指定。显式参数可以绕过损坏的默认配置。配置保存在 `%APPDATA%\ProxPilot\config.json`，不保存 secret。未配置或执行 `config unset default-client` 后，默认客户端保持为空，不写入 auto 或任何客户端类型；需要连接内核时自动探测，无法唯一确定可用客户端则报错，提示显式指定。
+Selection order: `--api` → `--client` → `--detect` → saved default client → `auto` (auto-detect when the default is empty). `--detect` is equivalent to automatic selection; when the system proxy is on, there must be exactly one matching available core — if there is no match or multiple matches, it errors out directly and does not fall back to other clients. Only when the system proxy is off does it choose the single available core; multiple available cores must be specified explicitly. Explicit arguments can bypass a corrupted default configuration. Configuration is saved in `%APPDATA%\ProxPilot\config.json`; secrets are never saved. If unconfigured, or after `config unset default-client`, the default client remains empty — neither auto nor any client type is written; when a core connection is needed it auto-detects, and if it cannot uniquely determine the available client it errors and prompts you to specify one explicitly.
 
-`--secret` 覆盖目标客户端运行配置中的凭据；`--proxy` 覆盖目标内核提供的 mixed/HTTP/SOCKS 端口。修复系统代理时同时校正目标出口并保留绕过规则，SOCKS 出口不能作为 Windows HTTP 系统代理。策略组不设固定默认值，也不保存默认组。未传 `--group` 时，`check/scan/nodes/fix/use/watch` 优先读取目标客户端当前订阅保存的策略组，并校验该组确实存在于实时 `/proxies` 中。CuteCloud / VVCloud 从各自的 `shared_preferences.json` 读取 `currentProfileId`，只读查询该订阅的 `database.sqlite` 中 `current_group_name`；节点选择以 API 的 `now` 为准，不使用数据库的旧节点覆盖内核。显式 `--group` 优先，跳过客户端记忆。没有有效记忆时，`scan/nodes` 使用全内核去重后的真实节点，`check` 只验证当前代理出口，不批量测速；可唯一识别组时展示其当前选择，组不明确也不阻止出口体检；`fix/use/watch` 仍要求唯一顶层业务组（忽略合成 `GLOBAL`），歧义时要求显式指定。Clash Verge 和未知客户端不读取 CuteCloud / VVCloud 的记忆。`watch` 每轮重新读取当前订阅、保存组与内核状态，显式指定的组始终固定。
+`--secret` overrides credentials in the target client's running configuration; `--proxy` overrides the mixed/HTTP/SOCKS ports provided by the target core. When repairing the system proxy it also corrects the target exit and preserves bypass rules; a SOCKS exit cannot serve as the Windows HTTP system proxy. No fixed default is set for policy groups, and no default group is saved. When `--group` is not passed, `check/scan/nodes/fix/use/watch` first read the policy group saved for the target client's current subscription and verify that the group actually exists in the live `/proxies`. CuteCloud / VVCloud read `currentProfileId` from their respective `shared_preferences.json`, and query `current_group_name` in that subscription's `database.sqlite` read-only; node selection follows the API's `now` and does not use stale nodes from the database to override the core. An explicit `--group` takes precedence and skips client memory. When there is no valid memory, `scan/nodes` use the deduplicated real nodes from the whole core, `check` only verifies the current proxy exit without batch speed tests; when a group can be uniquely identified its current selection is shown, and an ambiguous group does not block the exit health check; `fix/use/watch` still require a unique top-level business group (ignoring the synthetic `GLOBAL`) and prompt for explicit specification when ambiguous. Clash Verge and unknown clients do not read CuteCloud / VVCloud memory. `watch` re-reads the current subscription, saved group, and core state every round; an explicitly specified group is always fixed.
 
-Clash Verge 的节点切换作用于当前内核；不修改由 GUI 缓存管理的 `profiles.yaml`，重启后的持久化由 Clash Verge 管理。CuteCloud 和 VVCloud 会按客户端隔离，优先在当前订阅中同步已记录该策略组的 SQLite 选择记忆；客户端重启后的行为仍由其自身管理。`watch` 固定启动时选定的客户端，并在每个周期重新读取该客户端运行配置，以适应重启后命名管道变化。CuteCloud 热更新控制接口可能不写回 `config.yaml`；配置暂不可用时，`watch` 重新验证上轮固定的 CuteCloud 监听接口、进程身份和内核状态。接口实际关闭仍报告不可用，不自动开启，也不改选其他客户端。
+Clash Verge node switching applies to the current core; it does not modify `profiles.yaml`, which is managed by the GUI cache, and persistence after restart is handled by Clash Verge. CuteCloud and VVCloud are isolated per client and preferentially sync the SQLite selection memory recorded for that policy group in the current subscription; behavior after a client restart is still managed by the client itself. `watch` pins the client selected at startup and re-reads that client's running configuration each cycle to accommodate named-pipe changes after a restart. The CuteCloud hot-update control interface may not write back to `config.yaml`; when the configuration is temporarily unavailable, `watch` re-verifies the CuteCloud listening interface pinned in the previous round, the process identity, and the core state. If the interface is actually closed, it still reports it as unavailable — it does not enable it automatically or switch to another client.
 
-`scan/nodes` 根据实时代理模式确定 `[当前]`：全局模式沿 `GLOBAL` 的选择链查找；规则模式沿目标组或唯一顶层业务组的选择链查找，仅标记最终真实节点，其他组独立保存的选择不标记。规则模式可能由不同规则使用多个业务组，无法唯一确定时提示用 `--group` 指定范围；直连模式、未知模式或失效选择链不猜测当前节点。`scan` 独立显示扫描开始时的当前选择及本轮探测状态，不受前 30 条排行截断影响；探测未成功和未参与筛选后的探测会分别说明。
+`scan/nodes` determine `[Current]` based on the live proxy mode: in global mode they follow the selection chain of `GLOBAL`; in rule mode they follow the selection chain of the target group or the unique top-level business group, marking only the final real node — selections independently saved in other groups are not marked. Rule mode may use multiple business groups for different rules; when it cannot be uniquely determined, you are prompted to scope it with `--group`. In direct mode, unknown modes, or invalid selection chains, the current node is not guessed. `scan` separately shows the selection at scan start and this round's probe status, unaffected by the truncation of the top 30 rankings; failed probes and probes excluded after screening are explained separately.
 
-`clients`、`scan`、`config show` 及 `check --dry-run` 不改变系统代理或当前节点。`use/fix/watch --dry-run` 也不切换节点。
+`clients`, `scan`, `config show`, and `check --dry-run` do not change the system proxy or the current node. `use/fix/watch --dry-run` does not switch nodes either.
 
-## 子命令详解
+## Subcommand Details
 
-### `history` / `history clear` — 测量历史
+### `history` / `history clear` — Measurement History
 
-测量保存在 `%APPDATA%\ProxPilot\history.sqlite3`，与代理客户端数据库隔离。按客户端、已确认的配置源、订阅、组、节点和测试目标分层；已确认配置源的命名管道重启可延续，匿名 API 按规范化 endpoint 隔离。数据库只保存不可逆身份/目标指纹、时间、阶段、可用性、耗时及错误类别，不保存节点原名、用户路径、完整 URL、凭据、Cookie 或响应体。`history` 用指纹前缀展示别名，离线查看最近100条。
+Measurements are stored in `%APPDATA%\ProxPilot\history.sqlite3`, isolated from proxy client databases. They are layered by client, confirmed configuration source, subscription, group, node, and test target; a confirmed configuration source's named pipe persists across restarts, while anonymous APIs are isolated by normalized endpoint. The database only stores irreversible identity/target fingerprints, timestamps, phases, availability, duration, and error categories — not original node names, user paths, full URLs, credentials, cookies, or response bodies. `history` displays aliases using fingerprint prefixes and lets you view the most recent 100 records offline.
 
-最多保留10000条，写入时清理30天前数据；过期记录不参与查询或评分。初筛“收到响应”与网页验证分开记录。数据库锁定、只读、损坏或版本不受支持时，本轮网络操作继续并提示历史不可用，损坏文件不会被悄悄替换。验证中选择或订阅改变时不把结果归属到旧候选。
+At most 10000 records are kept, and data older than 30 days is cleaned up on write; expired records do not participate in queries or scoring. Initial-screening "response received" and web verification are recorded separately. When the database is locked, read-only, corrupted, or of an unsupported version, the current network operation continues with a notice that history is unavailable, and corrupted files are never silently replaced. If the selection or subscription changes during verification, results are not attributed to the old candidate.
 
-`history clear` 只清理本工具数据库，使用修改锁；不连接内核，不修改代理、节点或客户端记忆。`history clear --dry-run` 只预览，不删除记录。`scan` 的默认排名仍然只看本轮延迟，历史不替代当前测量。
+`history clear` only cleans this tool's database, using a modification lock; it does not connect to the core or modify proxies, nodes, or client memory. `history clear --dry-run` only previews and does not delete records. `scan`'s default ranking still looks only at this round's latency; history does not replace current measurements.
 
-### `check` — 体检
+### `check` — Health Check
 
-依次检查并彩色输出：
+Checks the following in order, with color output:
 
-1. 内核代理端口是否可用；
-2. Windows 系统代理是否开启（被其他代理软件关闭时自动重新打开，可用 `--dry-run` 跳过）；
-3. 显式指定或读取到客户端当前组时显示该组当前选择；
-4. 测试网址的实际可访问性（`--samples` 次全部 HTTP 200 才算通过）。
+1. Whether the core's proxy port is available;
+2. Whether the Windows system proxy is on (automatically re-enabled if turned off by other proxy software; use `--dry-run` to skip);
+3. When a group is explicitly specified or read from the client's current group, show that group's current selection;
+4. The actual reachability of the test URL (all `--samples` attempts must return HTTP 200 to pass).
 
-`check` 不批量探测其他节点，不生成延迟排行；批量测速使用 `scan`。没有明确策略组也可检查当前出口，可唯一识别组时额外展示其当前选择。
+`check` does not batch-probe other nodes and does not generate a latency ranking; use `scan` for batch speed tests. The current exit can be checked without an explicit policy group, and when a group can be uniquely identified its current selection is shown as well.
 
-退出码：`0` 当前出口体检通过；`1` 环境问题；`2` 测试网址不可访问。
+Exit codes: `0` current exit health check passed; `1` environment problem; `2` test URL unreachable.
 
-### `nodes` / `info <节点名>` — 节点信息
+### `nodes` / `info <node name>` — Node Information
 
 ```powershell
 proxpilot nodes --client auto
 proxpilot nodes --client auto --max-rate 1
-proxpilot info "D美国2-网页-视频浏览-1倍率" --client auto
+proxpilot info "D-US2-Web-VideoBrowsing-1x" --client auto
 ```
 
-`nodes` 默认优先使用客户端保存的当前组，指定 `--group` 时仅列出该组节点；没有有效当前组时列出全内核去重后的真实节点。列表包含内核协议、识别出的倍率及其来源、名称标签，不测速、不切换。`info` 可按准确名称查看全局真实节点，不要求自动选出唯一策略组；显式 `--group` 时验证归属。
+`nodes` prefers the client's saved current group by default; when `--group` is specified it lists only that group's nodes; with no valid current group it lists the deduplicated real nodes from the whole core. The list includes core protocols, recognized multipliers and their sources, and name tags; it does not run speed tests or switch nodes. `info` can look up a global real node by exact name without requiring a unique policy group to be auto-selected; an explicit `--group` verifies membership.
 
-详情从目标客户端运行配置及其目录内的已下载订阅缓存读取入口服务器、端口、显式传输方式、TLS、UDP、加密算法和 TLS 服务名；显示配置文件来源。密码、UUID、secret、订阅 URL 不显示。CuteCloud 的倍率额外支持当前内核返回的“倍率提示”条目（如 `倍率提示|直连x1|中转x1|专线x2`）：只匹配节点名 `|` 分隔的明确线路标签，不把 `X1/X2` 或“原生”当倍率；规则缺失、冲突或类型不明时保持未知。显式 `--api` 或未知客户端只使用内核提供的信息；缺失字段保持未知，入口地址不等于最终出口 IP。专线/住宅/用途/倍率标签只来自名称，不能证明实际线路或网站可用性。
+Details are read from the target client's running configuration and downloaded subscription cache in its directory: inbound server, port, explicit transport, TLS, UDP, cipher, and TLS server name; the configuration file source is shown. Passwords, UUIDs, secrets, and subscription URLs are not shown. CuteCloud multipliers additionally support "multiplier hint" entries returned by the current core (e.g. `倍率提示|直连x1|中转x1|专线x2`): only explicit line-type labels separated by `|` in the node name are matched; `X1/X2` or "native" are not treated as multipliers; missing, conflicting, or unclear-type rules remain unknown. An explicit `--api` or an unknown client uses only information provided by the core; missing fields remain unknown, and the inbound address is not the final exit IP. Dedicated-line / residential / purpose / multiplier labels come only from the name and cannot prove the actual line type or website availability.
 
-### `--max-rate <N>` — 限制计费倍率
+### `--max-rate <N>` — Cap the billing multiplier
 
 ```powershell
 proxpilot scan --client auto --max-rate 1
@@ -117,72 +119,72 @@ proxpilot watch --client auto --max-rate 1
 proxpilot watch --client auto --max-rate 1 --optimize
 ```
 
-支持有限正数，例如 `1`、`0.5`。只考虑已识别且不超过上限的倍率：节点名称明确倍率优先，CuteCloud 可再按当前订阅倍率提示匹配明确线路标签。未知、冲突倍率排除并计数，不当作一倍率。筛选在探测和切换之前进行，`scan/fix/watch/nodes/use` 共用同一规则，候选不足时不放宽限制。失败后恢复原节点属于回滚，原节点可能不符合新限制。
+Accepts a finite positive number, e.g. `1` or `0.5`. Only recognized multipliers not exceeding the cap are considered: an explicit multiplier in the node name takes priority, and CuteCloud can additionally match explicit line-type labels using the current subscription's multiplier hints. Unknown or conflicting multipliers are excluded and counted, not treated as 1x. Screening happens before probing and switching; `scan/fix/watch/nodes/use` share the same rule, and the limit is not relaxed when there are too few candidates. Restoring the original node after a failure is a rollback, and the original node may not meet the new limit.
 
-默认 `watch` 仍保持可用节点；当前节点超限或倍率未知时提示，下次故障修复或开启 `--optimize` 的优选才选择合规候选。`use` 显式指定超限/未知节点也会拒绝。占位条目（倍率提示、续费网址、订阅地址、剩余流量等）不作为真实节点参与探测或优选。
+By default `watch` keeps the working node; when the current node exceeds the limit or has an unknown multiplier, it prompts, and only the next failure repair or optimization enabled by `--optimize` selects a compliant candidate. `use` explicitly specifying an over-limit/unknown node will also be rejected. Placeholder entries (multiplier hints, renewal URLs, subscription addresses, remaining traffic, etc.) do not participate in probing or optimization as real nodes.
 
-### `scan` — 节点探测
+### `scan` — Node probing
 
-默认优先使用客户端保存的当前组做**可达性探测**；没有有效当前组时探测全内核去重后的真实节点，指定 `--group` 时仅探测该组（并发数为系统可用逻辑 CPU 核数的两倍，最多不超过节点数；让内核拨号每个节点请求测试网址），列出可达清单及延迟。
+By default it preferentially uses the current group saved by the client for **reachability probing**; when there is no valid current group, it probes the deduplicated real nodes of the entire core; when `--group` is specified, it probes only that group (the concurrency is twice the number of available logical CPU cores, capped at the number of nodes; the core dials each node to request the test URL), and lists the reachable set and latency.
 
-注意：探测阶段**任何 HTTP 响应都算可达**（包括 403），所以"可达"≠"能打开网页"。探测快只是初筛，IP 是否被风控必须用 `fix` 实测验证。
+Note: during the probing phase **any HTTP response counts as reachable** (including 403), so "reachable" ≠ "can open the webpage". Fast probing is only initial screening; whether the IP is subject to IP reputation blocking must be verified with `fix` real-world verification.
 
-探测失败会按实际证据汇总原因，如控制接口鉴权、超时或响应无效。网站实测区分 TLS、DNS、代理隧道、超时及响应截断；没有 HTTP 响应时不生成 `HTTP 0`。无法确认的传输故障保持“原因未知”，不会直接归因为 IP 风控。
+Probing failures summarize the cause based on actual evidence, such as control interface authentication, timeout, or an invalid response. Website real-world verification distinguishes TLS, DNS, proxy tunnel, timeout, and response truncation; when there is no HTTP response, no `HTTP 0` is generated. Unconfirmed transport failures remain "cause unknown" and are not directly attributed to IP reputation blocking.
 
-结果按探测延迟排序，最多显示 30 个节点，以排名、延迟、倍率、协议和节点名称分列展示；延迟单位集中在“延迟(ms)”表头，行内数值统一右对齐。延迟 ≤ 200ms 的数值用绿色加粗显示；1倍率使用普通绿色 `1×`，其他倍率正常显示，未知倍率为 `?`。当前节点使用黄色加粗和 `▶ 当前` 文字标识，并独立展示扫描开始时的选择、探测状态与排名，不受前 30 条截断影响。协议来自内核 API，`SS` / `SSR` 分别为 Shadowsocks / ShadowsocksR 的缩写；专线标签紫色加粗，家宽标签蓝色，线路标签仅来自名称，不能证明实际线路或网站可用性。
+Results are sorted by probe latency, showing at most 30 nodes, displayed in separate columns for rank, latency, multiplier, protocol, and node name; the latency unit is concentrated in the "Latency(ms)" header, and inline values are uniformly right-aligned. Values with latency ≤ 200ms are shown in green bold; 1x multiplier uses plain green `1×`, other multipliers are displayed normally, and an unknown multiplier is `?`. The current node is marked in yellow bold with the text `▶ Current`, and the selection, probe status, and rank at the start of the scan are shown separately, unaffected by the first-30 truncation. The protocol comes from the core API, `SS` / `SSR` are abbreviations for Shadowsocks / ShadowsocksR respectively; the dedicated line label is purple bold, the residential ISP label is blue, and line labels come only from the name and cannot prove the actual line or website availability.
 
-名称明确标注 `1倍率`、`1.0倍率` 或 `一倍率`，或按 CuteCloud 当前订阅提示识别为一倍率的节点，会在独立清单中完整列出，不受前 30 条限制。倍率优先依据名称识别；订阅提示推导的倍率另显示来源。其他客户端不应用 CuteCloud 提示规则。长名称按中文及 emoji 的显示宽度换行，窄终端使用紧凑布局，不截断节点名。重定向输出时保留当前、倍率、协议及线路来源等文字信息；低延迟阈值以说明文字保留。
+Nodes whose names are explicitly marked with `1倍率`, `1.0倍率`, or `一倍率`, or identified as 1x by CuteCloud's current subscription hints, are listed in full in a separate list, not subject to the first-30 limit. The multiplier is recognized from the name first; a multiplier derived from subscription hints shows its source separately. Other clients do not apply the CuteCloud hint rules. Long names wrap according to the display width of Chinese characters and emoji, narrow terminals use a compact layout, and node names are not truncated. When output is redirected, text information such as current, multiplier, protocol, and line source is retained; the low-latency threshold is retained as explanatory text.
 
-scan 开头仅展示客户端、内核版本及代理出口；完整控制接口与配置来源可用 `clients` 查看。低延迟仅代表初筛速度，实际可访问性仍需 `fix` 验证。
+At the start, `scan` shows only the client, the core version, and the proxy exit; the complete control interface and configuration sources can be viewed with `clients`. Low latency only represents initial screening speed; actual accessibility still needs verification with `fix`.
 
-退出码：`0` 有可达节点；`2` 全部不可达；`1` 环境问题（API 读取失败等）。
+Exit codes: `0` reachable nodes exist; `2` all unreachable; `1` environment problem (API read failure, etc.).
 
-### `fix` — 优选并切换（核心）
+### `fix` — Select the best and switch (core)
 
-完整流程：
+Full workflow:
 
-1. 检查内核与系统代理（异常自动修复）；
-2. 读取组内节点，过滤策略组嵌套项与机场假节点（"剩余流量"、"套餐到期"等占位条目）；
-3. 使用有界自适应或指定固定并发探测可达性；
-4. 取探测最快的 `--top` 个，**逐个切换并实测**：每个节点发起 `--samples` 次访问，全部 200 才算网页通过；chatgpt.com 遇 403 时追加 API 交叉检查。最多取5个通过者，**网页通过优先于仅IP通过**；同等级按参考分排序，平分再比较本轮网站耗时和节点名；
-5. 对选中者再次验证、回读，再提交选择和客户端记忆；
-6. 全部失败、取消或最终确认失败时校验并恢复原直接选择；外部修改保留，恢复失败明确报告并留下记录。失败原因按网站 HTTP、代理、TLS、超时等实际证据分类。
+1. Check the core and system proxy (automatically repair abnormalities);
+2. Read the nodes in the group, filtering out nested policy group items and fake proxy provider nodes (placeholder entries such as "remaining traffic" and "plan expiration");
+3. Probe reachability using bounded adaptive or specified fixed concurrency;
+4. Take the `--top` fastest-probed nodes, **switch and verify each one**: each node initiates `--samples` visits, and only if all are 200 does the webpage pass; when chatgpt.com returns 403, an additional API cross-check is performed. Take at most 5 passing nodes, **webpage passing takes precedence over IP-only passing**; within the same tier, sort by reference score, and on a tie compare this round's website time and node name;
+5. Verify and read back the selected one again, then commit the selection and client memory;
+6. When all fail, the operation is cancelled, or final confirmation fails, validate and restore the original direct selection; external modifications are preserved, and recovery failures are reported clearly and leave a record. Failure causes are classified by actual evidence such as website HTTP, proxy, TLS, and timeout.
 
-参考分使用人为权重 **成功率50 / 延迟25 / 稳定性15 / 成本10**，范围0–100。历史以一次完整网页验证为单位，全部采样200才记成功，最终确认是独立记录；候选评分在写入本轮记录前读取历史。少于3次验证时成功率和波动采用中性0.5先验；其余使用 Laplace 成功率 `(成功+1)/(总数+2)`、成功耗时中位数及 MAD。延迟项为 `1/(1+毫秒/500)`，稳定性为 `1/(1+MAD/max(中位数,1))`，已知倍率成本为 `1/(1+倍率)`，未知成本记0。
+The reference score uses human-assigned weights **success rate 50 / latency 25 / stability 15 / cost 10**, in the range 0–100. History is measured in units of one complete webpage verification, counted as a success only if all samples are 200, and final confirmation is recorded separately; candidate scoring reads history before writing this round's record. When there are fewer than 3 verifications, success rate and fluctuation use a neutral 0.5 prior; otherwise use the Laplace success rate `(success+1)/(total+2)`, the median of successful times, and MAD. The latency term is `1/(1+ms/500)`, stability is `1/(1+MAD/max(median,1))`, the cost for a known multiplier is `1/(1+multiplier)`, and an unknown cost is recorded as 0.
 
-仅IP通过且无历史网页耗时时，延迟项采用中性0.5，不假造0ms。历史再好也不能选中本轮失败的节点，参考分不能跨越本轮验证等级；它不代表客观线路质量。输出各项分值与样本数，`history` 展示同公式的历史依据并标明不代表当前可用。`scan` 仍按本轮初筛延迟排序。
+When a node passes IP-only and has no historical webpage time, the latency term uses a neutral 0.5; no 0ms is fabricated. No matter how good the history, a node that failed this round cannot be selected, and the reference score cannot cross this round's verification tier; it does not represent objective line quality. The output shows each score and the sample count, and `history` shows the historical basis using the same formula and marks that it does not represent current availability. `scan` still sorts by this round's initial-screening latency.
 
-退出码：`0` 已切换或确认最优；`1` 环境问题；`2` 没有节点通过验证。
+Exit codes: `0` switched or confirmed optimal; `1` environment problem; `2` no node passed verification.
 
-### `use <节点名>` — 手动切换
+### `use <node name>` — Manual switch
 
-切换到指定节点并验证。节点名含空格或 emoji 时加引号：
+Switch to the specified node and verify it. Quote the node name when it contains spaces or emoji:
 
 ```
-proxpilot use "🇭🇰 香港 A2 | 中转"
+proxpilot use "🇭🇰 HK A2 | relay"
 ```
 
-退出码：`0` 选择已验证并提交；`2` 验证失败且已恢复原状态；`1` 环境、冲突或恢复失败；取消为130。
+Exit codes: `0` selection verified and committed; `2` verification failed and original state restored; `1` environment, conflict, or recovery failure; cancellation is 130.
 
-### `watch` — 守护模式
+### `watch` — Watch mode
 
-循环运行（Ctrl+C 退出），每个 `--interval` 周期：
+Runs in a loop (Ctrl+C to exit); in each `--interval` cycle:
 
-- 内核未运行 → 跳过等待；系统代理被关 → 自动打开；
-- 测试网址异常 → 5 秒后复测确认（避免 Cloudflare 偶发误报），确认失败后自动执行完整 `fix` 流程；
-- 默认保持当前可用节点，不在启动时或定时主动优选；即使设置 `--reopt` 也不会开启主动优选。
-- 加 `--optimize` 后，在启动及 `--reopt` 周期尝试主动优化（默认7200秒）。原选择与候选使用相同的 `--samples` 和网站超时规则；同等级必须同时满足**参考分提高至少5分、网站耗时降低至少20%且至少100ms**。更高验证等级可胜出；仅IP通过之间不假造网页耗时收益。最终确认也要仍满足收益条件，否则恢复原选择。
-- 正式选择改变后的最短间隔为120秒，已确认故障修复可绕过该间隔。候选失败后冷却600秒，全部候选冷却时报告下次可尝试时间，不反复测试或静默清空冷却。控制接口、参数或本地状态错误不被当作节点质量失败。
-- 检测操作外选择变化后，采用新选择并暂停主动优化900秒，同时重置优化周期；保护期内仍可在两次明确失败后修复。客户端实例、订阅或组变化会重置旧冷却并保护新选择。健康检查后到事务开始之间的变化也会校验；未通过则保留新选择。
-- `--min-switch-interval`、`--failure-cooldown`、`--manual-hold` 可调整上述保护秒数，0关闭对应保护；手动变化仍会重置主动优化周期。周期、复测、保护与冷却均使用本进程单调时钟。默认不持有整段守护的修改锁；每次真实修改分别互斥。
+- Core not running → skip and wait; system proxy turned off → automatically turn it on;
+- Test URL abnormal → recheck and confirm after 5 seconds (to avoid occasional Cloudflare false positives), and on confirmed failure automatically run the full `fix` workflow;
+- By default it keeps the current working node and does not proactively select the best at startup or on a schedule; even setting `--reopt` does not enable proactive selection.
+- With `--optimize`, it attempts proactive optimization at startup and on `--reopt` cycles (default 7200 seconds). The original selection and candidates use the same `--samples` and website timeout rules; within the same tier, all of the following must hold: **reference score improves by at least 5 points, website time decreases by at least 20% and at least 100ms**. A higher verification tier can win; among IP-only passes, no webpage time gain is fabricated. Final confirmation must also still satisfy the gain condition, otherwise the original selection is restored.
+- The minimum interval after an official selection change is 120 seconds, which a confirmed failure repair can bypass. After a candidate fails, it cools down for 600 seconds; when all candidates are in cooldown, the next retry time is reported, without repeated testing or silently clearing the cooldown. Control interface, parameter, or local state errors are not treated as node quality failures.
+- After detecting a selection change outside its own operations, it adopts the new selection and pauses proactive optimization for 900 seconds, while resetting the optimization cycle; during the protection period a repair can still happen after two explicit failures. Changes to the client instance, subscription, or group reset old cooldowns and protect the new selection. Changes between the health check and the start of the transaction are also validated; if validation fails, the new selection is kept.
+- `--min-switch-interval`, `--failure-cooldown`, and `--manual-hold` adjust the above protection durations in seconds; 0 disables the corresponding protection; manual changes still reset the proactive optimization cycle. Cycles, rechecks, protections, and cooldowns all use this process's monotonic clock. By default it does not hold a modification lock for the entire watch session; each actual modification is mutually exclusive separately.
 
-适合开机自启动：
+Suitable for startup on boot:
 
 ```
 proxpilot watch --interval 180
 ```
 
-需要启动时及定时主动选择最优节点：
+To proactively select the best node at startup and on a schedule:
 
 ```
 proxpilot watch --optimize --interval 180 --reopt 7200
@@ -190,220 +192,220 @@ proxpilot watch --optimize --interval 180 --reopt 7200
 
 ---
 
-### `deps` — 开发工具链代理体检
+### `deps` — Development toolchain proxy health check
 
-逐个检查本机开发工具的 registry 端点走代理还是直连，用来回答「我的代理到底在帮哪些工具」：
+Checks one by one whether the registry endpoints of local development tools go through the proxy or direct, to answer "which tools is my proxy actually helping":
 
 ```
 proxpilot deps
 ```
 
-输出示例：
+Example output:
 
 ```
-  代理出口：127.0.0.1:7890
-  系统代理：127.0.0.1:7890
-  环境变量代理：未设置（只认环境变量的工具将直连）
+  Proxy exit: 127.0.0.1:7890
+  System proxy: 127.0.0.1:7890
+  Environment proxy: Not set (tools that only read environment variables will go direct)
 
-  工具    依赖仓库端点           配置来源                     经代理    直连      结论
-  npm     registry.npmjs.org     系统代理                     9ms       248ms     ✔ 两条都通
-  pip     pypi.org               系统代理                     8ms       1150ms    ✔ 两条都通
-  cargo   rsproxy.cn             ~/.cargo/config.toml         35ms      67ms      ✔ 两条都通
-  docker  registry-1.docker.io   系统代理                     8ms       -         ▲ 只能走代理
-  maven   repo.maven.apache.org  直连（无配置）               9ms       217ms     ✔ 可直连
-  nuget   api.nuget.org          直连（无配置）               73ms      186ms     ✔ 可直连
-  github  github.com             ~/.gitconfig                 34ms      120ms     ✔ 两条都通
+  Tool    Registry endpoint       Config source                Via proxy   Direct    Verdict
+  npm     registry.npmjs.org      System proxy                 9ms         248ms     ✔ both work
+  pip     pypi.org                System proxy                 8ms         1150ms    ✔ both work
+  cargo   rsproxy.cn              ~/.cargo/config.toml         35ms        67ms      ✔ both work
+  docker  registry-1.docker.io    System proxy                 8ms         -         ▲ proxy only
+  maven   repo.maven.apache.org   Direct (no config)           9ms         217ms     ✔ direct available
+  nuget   api.nuget.org           Direct (no config)           73ms        186ms     ✔ direct available
+  github  github.com              ~/.gitconfig                 34ms        120ms     ✔ both work
 ```
 
-14 次探测（7 个工具 × 代理/直连两条路）**并发执行**，墙钟取最慢的一次而不是求和；探测期间显示进度（`… 8/14`），不会再出现「输入命令后卡住几秒没有任何输出」。直连被墙的端点（如 `registry-1.docker.io`）通常就是最慢的那次，它决定了总耗时，可用 `--probe-timeout-ms` 封顶（例如 `--probe-timeout-ms 1500` 把本机 4.1s 压到 1.6s，代价是慢端点可能被误判为不通）。
+The 14 probes (7 tools × two paths, proxy/direct) **run concurrently**, and the wall-clock time is the slowest one rather than the sum; progress is shown during probing (`… 8/14`), so there is no more "entering a command and freezing for several seconds with no output". A direct endpoint blocked by the firewall (such as `registry-1.docker.io`) is usually the slowest one and determines the total time; it can be capped with `--probe-timeout-ms` (for example, `--probe-timeout-ms 1500` reduces 4.1s on this machine to 1.6s, at the cost that slow endpoints may be misjudged as unreachable).
 
-**颜色**（仅在支持 ANSI 的终端显示，`--json` 与重定向输出自动关闭）：
+**Colors** (shown only in ANSI-capable terminals, automatically disabled for `--json` and redirected output):
 
-- 「经代理」「直连」两列的**绿色**表示这一侧握手更快，**红色**表示这条路不通（`-`）；两条都通时较慢的一侧保持默认色，所以绿色始终代表「更值得选的那条路」。相等时经代理列判为较快。
-- 结论列：`✔ 两条都通` / `✔ 可直连` 绿色，`▲ 只能走代理` 黄色（提醒代理一停就不可用），`✘ 都不通` 红色。
-- 绿色**只表示握手快慢**，不代表该工具实际会走这条路——实际走哪条由「配置来源」决定。
+- In the "Via proxy" and "Direct" columns, **green** means the handshake on that side is faster, and **red** means that path is unreachable (`-`); when both work, the slower side keeps the default color, so green always represents "the more preferable path". On a tie, the "Via proxy" column is judged faster.
+- Verdict column: `✔ both work` / `✔ direct available` in green, `▲ proxy only` in yellow (reminding that it becomes unavailable as soon as the proxy stops), `✘ both unreachable` in red.
+- Green **only indicates handshake speed**, not which path the tool actually uses — the actual path is determined by "Config source".
 
-- **配置来源**：这个工具从哪里读网络设置。「系统代理」表示跟随 Windows 设置（WinINET）；显示文件名的表示它有**自己的配置文件**，与系统代理无关——`~/.gitconfig` 里可能写了 `http.proxy`，`~/.cargo/config.toml` 里可能是镜像源替换（本机就是后者，与代理无关）。
-- `proxy_source`（JSON 字段）表示该工具**实际会用**的代理来源：`system`（WinINET 系统代理，多数工具默认）、`environment`（`HTTP_PROXY`/`HTTPS_PROXY` 等）、`own_config`（工具自己的配置文件，如 git 的 `http.proxy`、cargo 的镜像）、`direct`（未发现任何代理配置）。
-- `own_config` 只在配置文件**真实存在**时才算数；文件不存在会如实降级为 `direct`，不会假报「自有配置」。
-- `reach` 是代理/直连两条路径的实测结果：`both` 两条路都通、`via_proxy` 只有代理通（**这类工具断代理就会失败**，表中标 `▲ 只能走代理`）、`direct` 可直连、`unreachable` 都不通。
-- 只做 TCP 可达性探测（443 端口握手），不发送业务请求、不读写任何工具配置，也不代表完整业务可用（例如鉴权、CDN 回源仍可能失败）。
-- 加 `--json` 输出稳定的机器可读结构（`tools` 按工具名索引）。
+- **Config source**: where this tool reads network settings. "System proxy" means it follows Windows settings (WinINET); a displayed filename means it has **its own configuration file**, independent of the system proxy — `~/.gitconfig` may contain `http.proxy`, while `~/.cargo/config.toml` may contain a mirror replacement (on this machine it is the latter, unrelated to the proxy).
+- `proxy_source` (JSON field) indicates the proxy source the tool **actually uses**: `system` (WinINET system proxy, the default for most tools), `environment` (`HTTP_PROXY`/`HTTPS_PROXY`, etc.), `own_config` (the tool's own configuration file, such as git's `http.proxy` or cargo's mirror), `direct` (no proxy configuration found).
+- `own_config` counts only when the configuration file **actually exists**; if the file does not exist, it honestly falls back to `direct` and does not falsely report "own config".
+- `reach` is the measured result of the two paths, proxy and direct: `both` means both paths work, `via_proxy` means only the proxy works (**these tools fail when the proxy is down**, marked `▲ proxy only` in the table), `direct` means direct works, `unreachable` means neither works.
+- It only performs TCP reachability probing (443 port handshake), sends no business requests, does not read or write any tool configuration, and does not represent full business availability (for example, authentication and CDN origin fetch may still fail).
+- Add `--json` for a stable machine-readable structure (`tools` indexed by tool name).
 
 ---
 
-### `lifetime` — 连接寿命快探
+### `lifetime` — Quick connection lifetime probe
 
-只建立代理隧道、**一个字节都不发送**，观察它多久被断开。用来快速判断节点是否存在「连接存活时间上限」——那正是 git 长连接时好时坏的直接原因，但不下载任何数据，几秒就能出结果。
+It only establishes a proxy tunnel, **sends not a single byte**, and observes how long it stays open. Used to quickly determine whether a node has a "connection lifetime cap" — that is the direct cause of git long-lived connections being intermittently good and bad — but it downloads no data and produces a result in a few seconds.
 
 ```
 proxpilot lifetime
 ```
 
-输出示例：
+Example output:
 
 ```
-  代理出口：127.0.0.1:7890　目标：www.google.com:443　观察窗口：12 秒
-  ✘ 连接寿命受限（6 条隧道中有 4 条被断开，集中落在约 3.0 秒）
-  这些隧道全程没有发送任何数据，所以断开与传输量、传输速度无关，是连接本身活不过这个时长（各条断开时刻最多相差 0 毫秒）
-  ▲ 该链路的连接存活时间偏短，长时间传输容易被中断；可换节点后重测
+  Proxy exit: 127.0.0.1:7890　Target: www.google.com:443　Observation window: 12 seconds
+  ✘ Connection lifetime limited (4 of 6 tunnels were closed, clustered around 3.0 seconds)
+  These tunnels sent no data throughout, so the disconnections are unrelated to transfer volume or transfer speed; the connection itself cannot survive this long (the disconnection times differ by at most 0 ms)
+  ▲ This link's connection lifetime is short; long transfers are easily interrupted; try another node and retest
 ```
 
-判定结论：
+Verdicts:
 
-| verdict | 含义 |
-|---------|------|
-| `cap_observed` | 多条隧道在同一时刻被断开（容差 400ms）→ 存在固定的寿命上限 |
-| `cap_variable` | 多数隧道被断开但时刻不一致 → 存在寿命上限，只是每次长度不同 |
-| `no_cap_observed` | 观察窗口内全部存活 → 没有明显的寿命上限 |
-| `inconclusive` | 断开太少或太散，不足以判断 |
-| `unreachable` | 一条隧道都没建起来，结论不代表节点质量 |
+| verdict | meaning |
+|---------|---------|
+| `cap_observed` | Multiple tunnels closed at the same moment (tolerance 400ms) → a fixed lifetime cap exists |
+| `cap_variable` | Most tunnels closed but at inconsistent times → a lifetime cap exists, only with a different length each time |
+| `no_cap_observed` | All survived within the observation window → no obvious lifetime cap |
+| `inconclusive` | Too few or too scattered disconnections to judge |
+| `unreachable` | Not a single tunnel could be established; the verdict does not reflect node quality |
 
-- **为什么「空闲也会断」是重要证据**：空闲隧道没有任何数据在流动，所以断开既不能用「限速」解释，也不能用「流量配额用完」解释——只剩下「连接本身活不过某个时长」。这与 `--git-check` 从传输侧得到的结论互为印证。
-- 它**不验证 TLS、不下载数据、不代表真实 `git.exe` 行为**（输出里 `represents: proxy_link` 就是这个意思）；要衡量真实传输表现仍用 `check --git-check`。
-- 一条隧道建立后即开始计时，窗口结束仍未断开记为存活；`--json` 输出每条隧道的存活毫秒数与判定结论。
-- 与 `check --git-check` 的分工：`lifetime` 约 3–12 秒给方向（是不是寿命问题），`--git-check` 花几十秒给量化（传多少、断几条、吞吐多少）。
+- **Why "idle tunnels also getting closed" is important evidence**: no data flows through an idle tunnel, so the disconnection cannot be explained by "throttling" or "traffic quota exhausted" — only by "the connection itself cannot survive beyond a certain time". This corroborates the conclusion drawn from the transfer side by `--git-check`.
+- It **does not verify TLS, download data, or represent real `git.exe` behavior** (that is what `represents: proxy_link` in the output means); to measure real transfer performance, still use `check --git-check`.
+- Timing starts as soon as a tunnel is established; a tunnel still open at the end of the window is counted as surviving; `--json` outputs the survival milliseconds and verdict for each tunnel.
+- Division of labor with `check --git-check`: `lifetime` takes about 3–12 seconds to give a direction (whether it is a lifetime issue), while `--git-check` spends tens of seconds to quantify (how much transferred, how many broken, how much throughput).
 
 ---
 
-## 全部参数
+## All parameters
 
-| 参数 | 默认值 | 说明 |
+| Parameter | Default | Description |
 |------|--------|------|
-| `--max-rate <N>` | 不限制 | 已识别的倍率上限（名称或 CuteCloud 订阅提示），未知倍率排除；支持小数 |
-| `--group <名称>` | 客户端当前组 / 实时回退 | 显式指定优先；省略时优先读取并校验客户端当前组，scan/nodes 回退全内核节点，check 只检查当前出口，切换回退唯一顶层业务组 |
-| `--url <地址>` | `https://chatgpt.com/` | 测试网址。优选流媒体可配 `--url https://www.youtube.com/`；只测连通性可用 `https://www.gstatic.com/generate_204` |
-| `--client <类型>` | 保存值或 auto | 明确指定 cutecloud、clash-verge、vvcloud 或 auto |
-| `--api <地址>` | 目标运行配置 | 内核 external-controller 地址，如 `http://127.0.0.1:9097`。多客户端在线时用它指定目标 |
-| `--secret <值>` | 无 | 内核 API 的鉴权密钥（客户端设置了 `secret` 时必填） |
-| `--proxy <地址>` | 目标内核端口 | 实测流量走的代理出口，按 mixed / HTTP / SOCKS 优先级选择 |
-| `--top <N>` | `12` | `fix` 中参与真实验证的候选数量（从探测最快的开始取） |
-| `--samples <N>` | `2` | 每个节点实测次数。**全部 200 才算通过**；平均耗时参与本轮验证及评分 |
-| `--concurrency <N>` | 自适应 | 指定时固定上限 1–256；自动模式从最多8路起步，上限 `min(CPU×2,32,节点数)` |
-| `--probe-timeout-ms <N>` | `4000` | 初筛超时，范围 100–120000ms |
-| `--verify-timeout-ms <N>` | `12000` | 网页每次采样的整体预算，浏览器候补共享，范围 100–120000ms |
-| `--retries <N>` | `1` | 初筛传输故障额外重试 0–3 次，退避 200/400/800ms；不重试网页失败采样 |
-| `--git-check` | 关 | 启用 git 长连接检测：同节点内并发采样大流量传输，只在同一验证等级内参与排序 |
-| `--git-url <地址>` | `speed.cloudflare.com/__down?bytes=N` | 长连接探测目标。真实 GitHub 场景建议 `https://codeload.github.com/git/git/tar.gz/refs/heads/master` |
-| `--git-bytes <N>` | `2097152` | 单次期望字节数与读取上限，范围 1024–67108864 |
-| `--git-samples <N>` | `6` | 并发采样次数，范围 1–10；按约 44% 的失败率，6 次的检出概率约 96% |
-| `--git-timeout-ms <N>` | `15000` | 单次采样整体超时，范围 100–120000 |
-| `--git-first-byte-ms <N>` | `5000` | 首字节超时，须不大于整体超时；用于区分「掐连接」与「卡死」 |
-| `--min-throughput-kbps <N>` | `200` | 限速告警阈值，低于此值记为限速样本 |
-| `--lifetime-host <主机>` | `www.google.com` | `lifetime` 探测的目标主机，只用于建立 CONNECT 隧道，不下载数据 |
-| `--lifetime-samples <N>` | `6` | `lifetime` 并发建立的空闲隧道数，范围 1–16 |
-| `--lifetime-window-ms <N>` | `12000` | `lifetime` 观察窗口，范围 500–60000；超过该时长仍存活即判为没有上限 |
-| `--interval <秒>` | `300` | `watch` 的检查周期 |
-| `--optimize` | 关 | `watch` 启动时及定时主动优选；默认仅在当前节点故障确认后优选 |
-| `--reopt <秒>` | `7200` | `watch --optimize` 的定时重新优选间隔；单独设置不启用主动优选 |
-| `--min-switch-interval <秒>` | `120` | 正式改变选择后的最短优化间隔，明确故障修复可绕过；0关闭 |
-| `--failure-cooldown <秒>` | `600` | 失败候选冷却，不把全局控制或配置错误记为节点失败；0关闭 |
-| `--manual-hold <秒>` | `900` | 操作外选择变化后的主动优化保护；0关闭，仍重置周期 |
-| `--dry-run` | 关 | 只探测报告、不切换不修复（`fix` 下等价于 `scan`；`check` 下不自动开系统代理） |
-| `--verbose` / `-v` | 关 | 显示详细解释：长连接判定依据与失败占比、历史库读写异常等；默认终端只给一行结论与建议 |
-| `--no-system-proxy` | 关 | 保持系统代理设置，适合 TUN 或手动管理代理；网页验证仍使用指定出口 |
-| `--detect` | 关 | 自动选择本机客户端，与 `--client auto` 等价；覆盖保存的默认值，但不覆盖显式 `--client` |
+| `--max-rate <N>` | unlimited | Upper limit on recognized multipliers (from names or CuteCloud subscription hints); unknown multipliers are excluded; decimals are supported |
+| `--group <name>` | client's current group / live fallback | Explicit specification takes priority; when omitted, the client's current group is read and validated first, `scan`/`nodes` fall back to all nodes in the core, `check` checks only the current exit, and switching falls back to the sole top-level business group |
+| `--url <address>` | `https://chatgpt.com/` | Test URL. For optimized streaming you can set `--url https://www.youtube.com/`; for connectivity-only testing you can use `https://www.gstatic.com/generate_204` |
+| `--client <type>` | saved value or auto | Explicitly specify cutecloud, clash-verge, vvcloud, or auto |
+| `--api <address>` | target runtime config | Core external-controller address, e.g. `http://127.0.0.1:9097`. Use it to specify the target when multiple clients are online |
+| `--secret <value>` | none | Auth key for the core API (required when the client has a `secret` set) |
+| `--proxy <address>` | target core port | Proxy exit used by real-world verification traffic, selected by mixed / HTTP / SOCKS priority |
+| `--top <N>` | `12` | Number of candidates that take part in real-world verification in `fix` (taken from the fastest probes first) |
+| `--samples <N>` | `2` | Number of real-world verification samples per node. **All must return 200 to pass**; average latency takes part in this round's verification and scoring |
+| `--concurrency <N>` | adaptive | When specified, a fixed limit of 1–256; automatic mode starts at up to 8 paths, with a cap of `min(CPU×2,32,nodes)` |
+| `--probe-timeout-ms <N>` | `4000` | Initial screening timeout, range 100–120000 ms |
+| `--verify-timeout-ms <N>` | `12000` | Overall budget for each webpage sample, shared by browser candidates, range 100–120000 ms |
+| `--retries <N>` | `1` | Extra retries (0–3) for transport failures during initial screening, with 200/400/800 ms backoff; failed webpage samples are not retried |
+| `--git-check` | off | Enable git long-lived connection detection: concurrently sample large-volume transfers within the same node, and only rank among the same verification level |
+| `--git-url <address>` | `speed.cloudflare.com/__down?bytes=N` | Long-lived connection probe target. For a real GitHub scenario, `https://codeload.github.com/git/git/tar.gz/refs/heads/master` is recommended |
+| `--git-bytes <N>` | `2097152` | Expected bytes and read cap for a single sample, range 1024–67108864 |
+| `--git-samples <N>` | `6` | Number of concurrent samples, range 1–10; at roughly 44% failure rate, 6 samples give about 96% detection probability |
+| `--git-timeout-ms <N>` | `15000` | Overall timeout for a single sample, range 100–120000 |
+| `--git-first-byte-ms <N>` | `5000` | Time-to-first-byte timeout, must not exceed the overall timeout; used to distinguish "cut connection" from "stalled" |
+| `--min-throughput-kbps <N>` | `200` | Throttling warning threshold; samples below this value are recorded as throttled |
+| `--lifetime-host <host>` | `www.google.com` | Target host for `lifetime` probing, used only to establish a CONNECT tunnel, with no data downloaded |
+| `--lifetime-samples <N>` | `6` | Number of idle tunnels established concurrently by `lifetime`, range 1–16 |
+| `--lifetime-window-ms <N>` | `12000` | `lifetime` observation window, range 500–60000; if a tunnel is still alive beyond this duration, it is judged to have no cap |
+| `--interval <seconds>` | `300` | Check interval for `watch` |
+| `--optimize` | off | Proactively select the best at `watch` startup and on schedule; by default selection happens only after the current node's failure is confirmed |
+| `--reopt <seconds>` | `7200` | Scheduled re-selection interval for `watch --optimize`; setting it alone does not enable proactive optimization |
+| `--min-switch-interval <seconds>` | `120` | Minimum optimization interval after a formal selection change; explicit failure recovery can bypass it; 0 disables |
+| `--failure-cooldown <seconds>` | `600` | Cooldown for failed candidates; global control or configuration errors are not counted as node failures; 0 disables |
+| `--manual-hold <seconds>` | `900` | Protection for proactive optimization after a selection change outside the program; 0 disables, but still resets the cycle |
+| `--dry-run` | off | Probe and report only, no switching and no repair (equivalent to `scan` under `fix`; under `check`, does not automatically enable the system proxy) |
+| `--verbose` / `-v` | off | Show detailed explanations: basis and failure ratio of long-lived connection decisions, history store read/write errors, etc.; by default the terminal gives only a one-line conclusion and suggestion |
+| `--no-system-proxy` | off | Keep the system proxy settings as-is, suitable for TUN or manually managed proxies; webpage verification still uses the specified exit |
+| `--detect` | off | Automatically select the local client, equivalent to `--client auto`; overrides the saved default but not an explicit `--client` |
 
-通用说明：所有涉及节点名/组名的参数都支持中文与 emoji，含空格时请加引号。
+General note: all parameters involving node names or group names support Chinese characters and emoji; use quotes when they contain spaces.
 
-`use` 与 `fix` 只有在目标网站最终验证通过后才提交选择及客户端记忆；失败或 Ctrl+C 会校验客户端、订阅和当前选择，再恢复本次操作的原状态。外部程序已经切换时跳过恢复并保留记录，不覆盖新选择。程序间修改使用当前用户的文件句柄锁，只读扫描仍可并发。
+`use` and `fix` commit the selection and client memory only after the target website passes final verification; on failure or Ctrl+C, the client, subscription, and current selection are validated, then the original state of this operation is restored. If an external program has already switched, restoration is skipped and the record is kept, without overwriting the new selection. Inter-program modifications use a file handle lock for the current user; read-only scans can still run concurrently.
 
-恢复记录在 `%APPDATA%\ProxPilot\recovery.bin` 中通过 Windows 当前用户 DPAPI 加密保存。`proxpilot recover` 只读查看记录，无需连接内核；强制终止后可用 `recover --retry` 校验原客户端并重试恢复。损坏或冲突记录保留，确认放弃恢复时用 `recover --discard` 仅删除本工具记录。正常 Ctrl+C/Ctrl+Break 完成清理后返回 130；验证失败返回 2，参数、内核、状态冲突或恢复失败返回 1。
+The recovery record is stored encrypted with the current user's DPAPI on Windows in `%APPDATA%\\ProxPilot\\recovery.bin`. `proxpilot recover` only reads the record and requires no connection to the core; after a forced termination, `recover --retry` can validate the original client and retry recovery. Corrupt or conflicting records are kept; to confirm abandoning recovery, use `recover --discard` to delete only this tool's record. After a normal Ctrl+C/Ctrl+Break completes cleanup, exit code 130 is returned; verification failure returns 2; argument, core, state conflict, or recovery failure returns 1.
 
-`check/watch` 的独立系统代理修复也使用修改锁，并对写入失败尝试条件恢复。独立代理修复成功后，网站拒绝响应不会撤销已修复的代理；`fix` 同一事务内的代理与节点变化则一起恢复。恢复不修改原有绕过规则。
+The standalone system proxy repair in `check/watch` also uses the modification lock and attempts conditional restoration on write failures. After a standalone proxy repair succeeds, a website rejection response does not undo the repaired proxy; in `fix`, proxy and node changes within the same transaction are restored together. Restoration does not modify existing bypass rules.
 
-## 客户端识别
+## Client detection
 
-启动时输出客户端、运行配置来源、API、版本及代理出口。`clients` 读取两个适配客户端的运行配置，再扫描常见控制端口；只把 API 验证通过的内核作为可用候选，错误候选保留诊断。Clash Verge 的命名管道优先于陈旧的 TCP 配置。
+At startup, the client, runtime config source, API, version, and proxy exit are printed. `clients` reads the runtime config of the two adapted clients, then scans common control ports; only cores that pass API validation are treated as usable candidates, while erroneous candidates are kept for diagnostics. Clash Verge's named pipe takes priority over stale TCP configuration.
 
-自动选择在系统代理开启时要求唯一匹配可用内核，匹配失败时用 `clients` 查看控制接口状态，或用 `--client` / `--api` 显式指定目标；系统代理关闭时要求唯一可用内核。通过进程信息校验本机接口身份，具体 `--client` 与显式 `--api` 身份不符时拒绝操作。
+Automatic selection requires a unique matching usable core when the system proxy is on; if matching fails, use `clients` to inspect control interface status, or specify the target explicitly with `--client` / `--api`; when the system proxy is off, a unique usable core is required. The identity of the local interface is validated through process information; if a specific `--client` does not match an explicit `--api` identity, the operation is refused.
 
-系统代理所属客户端控制接口不可用时，程序会通过监听进程及父进程识别客户端，并给出对应提示。CuteCloud 托管订阅模式会隐藏外部控制器并关闭控制 API；程序只读检查当前订阅的托管状态，提示在“配置”页切换到普通（非托管）订阅，再在“设置 → 基本配置”开启“外部控制器”（默认端口 9090）。此时扫描的是普通配置的节点。若明确选择扫描 Clash Verge，可使用 `--client clash-verge scan`，此时扫描的是 Clash Verge 节点。已开启仍不可用时，重新启动内核或客户端后，先用 `clients` 确认接口可用，再运行 `scan`。无法确认归属时明确提示未知，不根据其他已打开的客户端猜测。
+When the control interface of the client that owns the system proxy is unavailable, the program identifies the client via the listening process and its parent process and gives a corresponding hint. CuteCloud's hosted subscription mode hides the external controller and disables the control API; the program only reads the hosted status of the current subscription, and prompts you to switch to a normal (non-hosted) subscription on the "Configuration" page, then enable "External Controller" under "Settings → Basic Configuration" (default port 9090). The scan then targets nodes in the normal configuration. If you explicitly choose to scan Clash Verge, you can use `--client clash-verge scan`, in which case the scan targets Clash Verge nodes. If it is already enabled but still unavailable, restart the core or client, confirm the interface is available with `clients`, then run `scan`. If ownership cannot be confirmed, it is explicitly reported as unknown, without guessing from other open clients.
 
-## 工作原理
+## How it works
 
 ```
-机场订阅 → 客户端（CuteCloud 等）→ mihomo 内核 ← ProxPilot
-                                      │
-            GET /proxies              读节点与策略组
-            GET /proxies/{节点}/delay  让内核经该节点请求测试网址（初筛）
-            PUT /proxies/{组}          切换组内选中节点
+proxy provider subscription → client (CuteCloud etc.) → mihomo core ← ProxPilot
+                                       │
+             GET /proxies              read nodes and policy groups
+             GET /proxies/{node}/delay  have the core request the test URL via that node (initial screening)
+             PUT /proxies/{group}       switch the selected node in the group
 ```
 
-- **初筛与实测是两回事**：延迟探测只要收到任何 HTTP 响应就算成功（403 也算）；真实验证使用 `wreq + BoringSSL` 经指定代理发起 HTTPS 请求，读取完整响应体并计时，两次 200 才算"能访问"。内核 API 保留 `reqwest + rustls`。
-- **git 长连接是第三个维度**（`--git-check`，默认关闭）：网页短请求全通过，不代表节点能撑住 `git clone/fetch` 那种单连接连续传输几十 MB。此类节点的典型表现是「网页说得开、git 时好时坏」，报错像 SSL 但实际是对端提前断开 TCP。
-  - 单节点内 **N 次采样并发**执行（同一节点多条独立连接）；候选之间仍串行，因为内核的选择是全局状态。N 条独立连接即 N 次伯努利试验，墙钟约等于单次采样而非 N 倍。
-  - 每次采样逐帧读取并计数，记录首字节时间、实收/期望字节、吞吐与中断位置；收到响应头后 body 提前结束记为早期中断（不是 `HTTP 0`）。
-  - 归因（对齐 gitpilot 判别法则）：早期中断 → `cut`；完整但吞吐低于阈值 → `degraded`；TLS/DNS/连接建立失败或零字节超时 → `unknown`，**不当作节点质量问题**，避免环境异常冤枉节点。
-  - 多条连接的断开时刻高度聚集（容差 400ms）时判 `limited`，文案为「连接寿命受限」：断开发生在这个时刻，与各自已传多少字节无关，说明卡的是连接能活多久，而不是带宽。[`lifetime`](#lifetime--连接寿命快探) 从另一侧验证同一件事——空闲隧道同样会被断开。
-  - 结果**正交于验证等级**：不改变 `Webpage > IpOnly > Failed`，不改变 50/25/15/10 公式，不改变退出码；只在同一等级内打破平手。未启用时排序与输出与之前完全一致。
-  - `check` 的 stream 结果需要前后状态快照一致（`stable`）才归属到该节点，否则记为 `unknown`，不把可能已变化的节点当成结论。
-  - 标注 `represents: proxy_link`：衡量的是**代理链路**的大流量传输能力，不代表真实 `git.exe` 行为（也因此不受探测进程 TLS 凭据问题影响）。
-- **浏览器指纹模拟**：`wreq-util` 默认使用 Windows Chrome 149 配置，统一生成 UA、Client Hints、TLS ClientHello 和 HTTP/2 设置。仅当收到 HTTP 403 且 `cf-mitigated: challenge` 时，尝试 macOS Safari 26 配置；候补返回 200 后，同一次节点验证的后续采样优先使用该配置。两个配置的 Cookie 独立，每个采样最多尝试两个配置，整体超时 12 秒，计时包含候补请求。支持 gzip/Brotli/deflate/zstd 解压和最多 10 次重定向。每次请求建立新连接，避免切换节点后复用旧隧道。内核 API 请求明确直连，不受系统或环境代理影响。
-- **双信号判定**：`chatgpt.com` 返回 403 时追加检查 `api.openai.com/v1/models`。401 被作为 IP 检查通过的备选信号，并复测隧道稳定性；403 或连接/传输失败判失败。仅 IP 通过的节点排在实测 200 节点之后。API 检查通过不能保证浏览器可访问，也不能证明网页 403 一定由指纹造成。
-- **模拟范围**：可模拟 Chrome 的网络协议特征，但不会执行 JavaScript 或人机验证，不能保证消除 Cloudflare 403。网站实测验证 HTTPS 证书，使用内置 WebPKI 根证书；内核 API 的 rustls 使用系统证书验证。网站实测不会自动信任企业自行添加的根证书。
-- **运行时依赖**：不调用 `curl.exe`、`netstat`、`tasklist` 或其他外部命令。HTTP/TLS、端口/进程识别、注册表和选择记录操作由 Rust 库完成；Windows API 与系统证书库仍由操作系统提供，代理内核仍需运行。SQLite 与 CRT 静态链接进 exe。构建需要 Rust/Cargo 与 MSVC 工具链；发版脚本还使用 Git 和 GitHub CLI（gh），这些不属于用户运行 exe 的依赖。
-- 节点来源完全是你机场订阅在内核中的实时状态，ProxPilot 不保存、不解析订阅。
+- **Initial screening and real-world verification are two different things**: a latency probe succeeds as long as any HTTP response is received (even 403 counts); real-world verification uses `wreq + BoringSSL` to make an HTTPS request through the specified proxy, read the full response body and time it; two 200s are required to count as "accessible". The core API retains `reqwest + rustls`.
+- **git long-lived connections are a third dimension** (`--git-check`, off by default): short webpage requests all passing does not mean the node can sustain the tens of MB of continuous single-connection transfer required by `git clone/fetch`. Such nodes typically behave like "webpages say it works, git is hit-or-miss", with errors that look like SSL but are actually the peer closing TCP early.
+  - Within a single node, **N samples run concurrently** (multiple independent connections to the same node); candidates are still processed serially because the core's selection is global state. N independent connections are N Bernoulli trials, and wall-clock time is about that of a single sample rather than N times as long.
+  - Each sample is read frame by frame and counted, recording time-to-first-byte, bytes received/expected, throughput, and interruption point; if the body ends early after the response headers are received, it is recorded as an early interruption (not `HTTP 0`).
+  - Attribution (aligned with gitpilot's criteria): early interruption → `cut`; complete but throughput below the threshold → `degraded`; TLS/DNS/connection establishment failure or zero-byte timeout → `unknown`, **not treated as a node quality problem**, to avoid blaming the node for environment anomalies.
+  - When the disconnection times of multiple connections cluster tightly (tolerance 400 ms), it is judged `limited`, worded as "connection lifetime cap": disconnections happen at that moment regardless of how many bytes each has transferred, indicating the limit is on how long a connection can live, not on bandwidth. [`lifetime`](#lifetime--connection-lifetime-quick-probe) verifies the same thing from another angle—idle tunnels get disconnected too.
+  - The result is **orthogonal to verification level**: it does not change `Webpage > IpOnly > Failed`, the 50/25/15/10 formula, or exit codes; it only breaks ties within the same level. When disabled, sorting and output are exactly as before.
+  - A `check` stream result requires consistent before/after state snapshots (`stable`) to be attributed to that node; otherwise it is recorded as `unknown`, so a node that may have changed is not treated as a conclusion.
+  - Annotated `represents: proxy_link`: it measures the **proxy link's** large-volume transfer capability, not real `git.exe` behavior (and is therefore unaffected by TLS credential issues in the probe process).
+- **Browser fingerprint simulation**: `wreq-util` uses the Windows Chrome 149 profile by default, generating UA, Client Hints, TLS ClientHello, and HTTP/2 settings uniformly. Only when HTTP 403 is received with `cf-mitigated: challenge` does it try the macOS Safari 26 profile; after a candidate returns 200, subsequent samples in the same node verification prefer that profile. The two profiles have independent cookies, each sample tries at most two profiles, the overall timeout is 12 seconds, and timing includes candidate requests. gzip/Brotli/deflate/zstd decompression and up to 10 redirects are supported. Each request establishes a new connection to avoid reusing an old tunnel after switching nodes. Core API requests are explicitly direct, unaffected by system or environment proxies.
+- **Dual-signal determination**: when `chatgpt.com` returns 403, an additional check of `api.openai.com/v1/models` is performed. 401 is treated as an alternative signal that the IP check passed, and tunnel stability is rechecked; 403 or a connection/transfer failure is judged a failure. Nodes that pass only the IP check rank after nodes verified as 200. Passing the API check does not guarantee browser accessibility, nor does it prove that a webpage 403 is necessarily caused by fingerprinting.
+- **Simulation scope**: Chrome's network protocol characteristics can be simulated, but JavaScript or human verification is not executed, and elimination of Cloudflare 403 cannot be guaranteed. Website verification validates HTTPS certificates using built-in WebPKI root certificates; the core API's rustls uses system certificate verification. Website verification does not automatically trust enterprise-added root certificates.
+- **Runtime dependencies**: `curl.exe`, `netstat`, `tasklist`, or other external commands are not invoked. HTTP/TLS, port/process identification, registry and selection record operations are performed by Rust libraries; Windows APIs and the system certificate store are still provided by the operating system, and the proxy core must still be running. SQLite and the CRT are statically linked into the exe. Building requires the Rust/Cargo and MSVC toolchains; the release script also uses Git and GitHub CLI (gh), which are not dependencies for users running the exe.
+- The node source is entirely the live state of your proxy provider subscription in the core; ProxPilot does not save or parse the subscription.
 
 ## FAQ
 
-**Q：节点测速是绿的，为什么 ChatGPT 还是打不开？**
-测速链接只证明隧道连通。ChatGPT 靠 IP 信誉拦截，机场共享 IP 常被 OpenAI/Cloudflare 风控（返回 403 或人机验证），此时测速照样绿。用 `fix` 换到实测 200 的节点即可。
+**Q: Node speed tests are green, why won't ChatGPT open?**
+The speed test link only proves tunnel connectivity. ChatGPT blocks by IP reputation, and proxy provider shared IPs are often subject to OpenAI/Cloudflare risk control (returning 403 or a human verification challenge), in which case the speed test is still green. Use `fix` to switch to a node verified as 200.
 
-**Q：ChatGPT 能打开、测速也绿，但 git clone/fetch 总是失败？**
-这说明节点撑不住长连接，不是证书或 SSL backend 问题。`fix` 的网页验证只发短请求，看不出这个维度。先用 `proxpilot lifetime` 几秒确认是不是连接寿命上限，再用 `proxpilot check --git-check` 看传输侧表现：若显示「连接寿命受限」，用 `proxpilot fix --git-check` 让优选把长连接健康度纳入同等级内的排序。真实 GitHub 场景可加 `--git-url https://codeload.github.com/git/git/tar.gz/refs/heads/master`。报错形如 `curl 56`、`early EOF`、`missing close_notify` 且**在几秒内快速失败**，基本可以确定是节点掐连接，换 SSL backend 无效。
+**Q: ChatGPT opens and speed tests are green, but git clone/fetch always fails?**
+This means the node cannot sustain a long-lived connection, not a certificate or SSL backend problem. `fix`'s webpage verification only sends short requests and cannot reveal this dimension. First run `proxpilot lifetime` for a few seconds to confirm whether there is a connection lifetime cap, then use `proxpilot check --git-check` to see transfer-side behavior: if it shows "connection lifetime cap", use `proxpilot fix --git-check` to make selection include long-lived connection health in the ranking within the same level. For a real GitHub scenario you can add `--git-url https://codeload.github.com/git/git/tar.gz/refs/heads/master`. Errors like `curl 56`, `early EOF`, or `missing close_notify` that **fail quickly within seconds** almost certainly mean the node is cutting the connection; switching the SSL backend will not help.
 
-**Q：怎么快速确认「是不是节点把连接掐了」？**
-跑 `proxpilot lifetime`。它只建空闲隧道、不发数据，如果连这样的隧道都在固定时刻（比如 3 秒）被断开，说明这条链路对连接的存活时间有上限；断开的时刻与传了多少字节无关，因此「限速」「流量配额」都解释不了。整个过程几秒结束，比下载几 MB 快得多。
+**Q: How can I quickly confirm "whether the node cut the connection"?**
+Run `proxpilot lifetime`. It only establishes idle tunnels and sends no data; if even such tunnels are disconnected at a fixed moment (e.g. 3 seconds), it means the link has a cap on connection lifetime; the disconnection moment is unrelated to how many bytes were transferred, so "throttling" or "traffic quota" cannot explain it. The whole process takes a few seconds, much faster than downloading several MB.
 
-**Q：为什么 `--git-check` 默认关闭？**
-它会真实下载数据（默认 2 MiB × 5 次并发），有流量与时间成本。默认关闭可保证既有命令的行为、耗时和输出完全不变。需要排查 git 问题时再显式开启。
+**Q: Why is `--git-check` off by default?**
+It actually downloads data (by default 2 MiB × 5 concurrent samples), which has traffic and time costs. Keeping it off by default ensures existing commands' behavior, duration, and output are completely unchanged. Enable it explicitly only when troubleshooting git issues.
 
-**Q：`--git-check` 会让我从「网页能用的节点」换到更差的节点吗？**
-不会。长连接只是**同一网页验证等级内**的平手裁决，`Webpage` 永远优先于 `IpOnly`；参考分公式和退出码都不变。若所有候选网页等级相同，才会优先选长连接健康的。
+**Q: Will `--git-check` switch me from a "webpage-working node" to a worse one?**
+No. Long-lived connections are only a tie-breaker **within the same webpage verification level**; `Webpage` always takes priority over `IpOnly`; the reference score formula and exit codes are unchanged. Only when all candidates have the same webpage level is long-lived connection health preferred.
 
 
-HTTP 客户端和浏览器的 TLS 指纹、Cookie、JavaScript 执行能力不同，403 可能来自 Cloudflare 验证。ProxPilot 会用 `api.openai.com` 交叉检查，401 作为 IP 检查通过的备选信号，但浏览器访问仍需实际确认。
+HTTP clients and browsers differ in TLS fingerprint, cookies, and JavaScript execution capability, so a 403 may come from a Cloudflare challenge. ProxPilot cross-checks with `api.openai.com`, using 401 as an alternative signal that the IP check passed, but browser access still needs actual confirmation.
 
-**Q：fix 提示"全部候选无法打开网页"？**
-查看输出中的错误类别：可能是网站返回拒绝状态，也可能是代理、TLS、超时或传输问题。只有 HTTP 状态不足以证明整批 IP 被风控。
+**Q: fix says "all candidates cannot open the webpage"?**
+Look at the error categories in the output: it may be that the website returned a rejection status, or it may be a proxy, TLS, timeout, or transfer problem. An HTTP status alone is not enough to prove that the whole batch of IPs is under risk control.
 
-**Q：浏览器突然全部打不开，但 check 显示内核正常？**
-多半是另一个代理软件退出时关闭了系统代理。`check`/`fix`/`watch` 都会自动重新打开。
+**Q: Suddenly all webpages won't open, but `check` shows the core is fine?**
+Most likely another proxy software exited and turned off the system proxy. `check`/`fix`/`watch` all automatically turn it back on.
 
-**Q：切换后过一会儿又变回原节点？**
-部分客户端会按自己的选择记录重新应用节点。ProxPilot 在成功提交后同步可安全定位的记忆；检测到外部选择改变时，watch 会保护新的选择并重置优化周期。需要再次优化时可明确运行 `fix`；不能保证覆盖客户端持续改写的配置。
+**Q: After switching, it changes back to the original node after a while?**
+Some clients reapply nodes according to their own selection records. After a successful commit, ProxPilot synchronizes a memory that can safely locate it; when an external selection change is detected, watch protects the new selection and resets the optimization cycle. To optimize again you can run `fix` explicitly; it cannot guarantee overriding configuration that the client keeps rewriting.
 
-**Q：想开机自动守护？**
-把 `bin\proxpilot.exe watch --interval 180` 的快捷方式放入启动文件夹（`shell:startup`）。
+**Q: Want automatic daemon startup at boot?**
+Put a shortcut to `bin\proxpilot.exe watch --interval 180` in the startup folder (`shell:startup`).
 
-## 目录结构
+## Directory structure
 
 ```
 proxpilot/
-├── build.bat            编译并输出到 bin\
-├── bin\proxpilot.exe    编译产物（单文件、静态 CRT）
-├── .cargo/config.toml   项目级构建配置（crt-static）
+├── build.bat            compile and output to bin\
+├── bin\proxpilot.exe    build artifact (single file, static CRT)
+├── .cargo/config.toml   project-level build config (crt-static)
 └── src/
-    ├── main.rs          CLI 入口与子命令
-    ├── detect.rs        客户端/后端自动探测
-    ├── procinfo.rs      进程识别（端口 → PID → 客户端名）
-    ├── mihomo.rs        Clash/mihomo API 客户端
-    ├── http.rs          reqwest 内核客户端与 wreq 浏览器指纹实测
-    ├── checker.rs       节点探测、实测验证、优选切换
-    ├── appstate.rs      同步 CuteCloud / VVCloud 选择记录
-    ├── sysproxy.rs      系统代理（注册表 + WinINET）
-    └── ui.rs            彩色输出
+    ├── main.rs          CLI entry and subcommands
+    ├── detect.rs        automatic client/backend detection
+    ├── procinfo.rs      process identification (port → PID → client name)
+    ├── mihomo.rs        Clash/mihomo API client
+    ├── http.rs          reqwest core client and wreq browser fingerprint verification
+    ├── checker.rs       node probing, real-world verification, optimized switching
+    ├── appstate.rs      synchronize CuteCloud / VVCloud selection records
+    ├── sysproxy.rs      system proxy (registry + WinINET)
+    └── ui.rs            colored output
 ```
 
-`scan` 的可达排行和一倍率列表展示内核 API 提供的协议，以及节点名称明确标注的直连、中转、专线、家宽标签；专线标签以紫色加粗标识，重定向输出保留文字。名称标签仅为服务商声明，未实测验证，不从协议或倍率推断线路/出口类型。
-`proxpilot scan --json` 输出完整本地结果，`watch --json` 输出 NDJSON 事件；这些本地结果可包含节点名。`proxpilot diagnose --output diagnostic.json` 生成可分享的匿名只读诊断，不批量测速或上传；覆盖文件需显式 `--overwrite`。单 exe 仅标记构建时原生依赖校验，当前目录存在源码依赖包时另报文件校验范围。
-`proxpilot browse` 需要交互终端，提供关键词、协议、倍率、名称标签筛选、分页、详情、刷新及扫描。使用当前列表的 ID 选择节点，确认默认取消；`--dry-run` 的明确确认也不切换。确认前后都会重新校验内核、订阅、成员和当前选择，外部改选后需刷新。
+`scan`'s reachability ranking and 1x list show the protocols provided by the core API, plus direct, relay, dedicated line, and residential ISP labels explicitly marked in node names; dedicated line labels are shown in bold purple and preserved in redirected output. Name labels are only provider declarations, not verified by real-world testing, and line/exit types are not inferred from protocols or multipliers.
+`proxpilot scan --json` outputs complete local results, and `watch --json` outputs NDJSON events; these local results can contain node names. `proxpilot diagnose --output diagnostic.json` generates a shareable anonymous read-only diagnostic, without batch speed testing or uploading; overwriting a file requires explicit `--overwrite`. A single exe only marks native dependency verification at build time; if source dependency packages are present in the current directory, the file verification scope is reported separately.
+`proxpilot browse` requires an interactive terminal and provides filtering by keyword, protocol, multiplier, and name label, as well as pagination, details, refresh, and scanning. Use the ID from the current list to select a node; confirmation defaults to cancel; explicit confirmation under `--dry-run` also does not switch. Core, subscription, members, and current selection are revalidated both before and after confirmation; after an external selection change, refresh is required.
 
 ---
 
-## 许可证
+## License
 
-本项目以 [MIT 许可证](LICENSE) 发布。
+This project is released under the [MIT License](LICENSE).
 
-发布包内 `licenses/` 下另有第三方依赖的许可证文件（含 BoringSSL 与各 crate），它们约束的是各自的依赖，与本项目的 MIT 授权相互独立。
+Release packages also contain third-party dependency license files under `licenses/` (including BoringSSL and the individual crates); these govern their respective dependencies and are independent of this project's MIT license.
